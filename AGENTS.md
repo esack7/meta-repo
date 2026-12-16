@@ -74,7 +74,7 @@ Invoke workflows through your agent's native skill syntax or natural language.
 
 Canonical skills live under `.claude/skills/<skill-name>/`. Codex discovers thin compatibility wrappers under `.agents/skills/<skill-name>/`; those wrappers point back to the canonical skill and contain no helper copies. Propio discovers the canonical definitions through `.propio/skills/<skill-name>` symlinks. Cursor discovers `link-local-packages` through `.cursor/commands/<skill-name>.md` (as `/link-local-packages`) and `.cursor/rules/<skill-name>.mdc`; both are wrappers pointing back to the canonical skill.
 
-**Safety rule:** Bundled helpers own reference-clone setup/refresh, spec directory and `repos.txt` creation/amendment, feature-worktree creation/removal, slice branch switching/registration, and local package links. Do not reproduce or bypass those helpers. Ordinary source/document edits, tests, commits, pushes, and PR preparation within the authorized scope use normal tools. Work on the meta-repo itself may use a separate branch or isolated checkout without creating a cross-repository spec. Merging, publishing, and external messages follow the user’s authorization.
+**Safety rule:** Bundled helpers own reference-clone setup/refresh, spec directory and `repos.txt` creation/amendment, feature-worktree creation/removal, slice branch switching/registration, factory runs, and local package links. Do not reproduce or bypass those helpers. Ordinary source/document edits, tests, commits, pushes, and PR preparation within the authorized scope use normal tools. Work on the meta-repo itself may use a separate branch or isolated checkout without creating a cross-repository spec. Merging, publishing, and external messages follow the user’s authorization.
 
 ## Optional delivery tracking
 
@@ -147,6 +147,34 @@ tracking can remain disabled. Select the producer build script with
 See [package verification](docs/DELIVERY.md#package-integration-without-publication).
 A manual GitHub Actions workflow exposes the same checks.
 
+## Optional software factory
+
+`bin/factory` builds delivery-tracked slices with one agent and reviews them with
+a fresh, independent agent (Claude Code, Codex, or one of each). It runs the
+configured checks, commits to the registered slice branch, and records evidence
+in `delivery.json`. Delivery tracking must be enabled for the spec first.
+
+| Workflow | Codex | Claude Code | Propio |
+|---|---|---|---|
+| Plan, run, resume, verify, or complete factory delivery | `$factory` | `/factory` | `/skill factory` |
+
+Configure per-repository checks in [`factory/config.json`](factory/config.json)
+(`repo_checks`, plus `ready_checks` and `post_merge_workflows` for PR handoffs).
+The starter file lists no repositories; `bin/factory plan` reports each missing
+entry as a blocker. Local handoff works with any Git host. Draft and ready PRs,
+whole-spec `verify`, and `complete` require the GitHub CLI.
+
+Select the handoff from the user's working agreement: local review by default,
+`--draft-pr` or `--ready-pr` only when PR creation is authorized. When the user
+authorizes factory completion of one named spec, use `bin/factory complete <spec>`
+to merge its planned slice PRs into remote `spec/<spec>/main` branches. After
+integrated acceptance and CI pass, it opens one final PR per repository to the
+configured default branch, with the spec and human validation instructions. Leave
+those final PRs for human review and merge; never merge them through factory
+completion. Rerun after the human merges to verify default-branch CI and perform
+normal close. Rerun after resolving a blocker. See
+[docs/software-factory.md](docs/software-factory.md).
+
 ## repos.txt format
 
 - One repository `name` per line (must exist in `project-repositories.yaml`).
@@ -156,7 +184,9 @@ A manual GitHub Actions workflow exposes the same checks.
 
 ## Branches and base refs
 
-- Feature branches: `feature/<spec-name>` created from `origin/<git.default_branch>` at prepare time.
+- Spec integration branches: `spec/<spec-name>/main`, recorded and created remotely by `factory complete` before any slices start. Slice PRs and dependency proofs target this branch; the final PR targets `git.default_branch`.
+- Slice branches: `codex/<spec-name>-<slice-id>` (or `<prefix>/<spec-name>-<slice-id>` with `--branch-prefix`) registered by `start-slice`; retain them for evidence and reopening. They start from the recorded spec integration branch, or the configured default branch for specs outside completion mode.
+- Initial feature branches: `feature/<spec-name>` created from `origin/<git.default_branch>` at prepare time.
 - Helpers never guess `main`, `master`, or another base branch; they use only `git.default_branch` from the project map.
 - Spec names are durable identifiers. Reopening an existing spec means running `prepare-spec` against its existing directory with explicit authorization to reuse retained feature branches. A new iteration uses a new spec name.
 

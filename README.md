@@ -14,6 +14,7 @@ The approach is inspired by [The Meta Repo: The AI Map of Your Codebase](https:/
 - Isolated feature worktrees for each active specification
 - Project-local workflows for Codex, Claude Code, and Propio
 - Guardrails around cloning, refreshing, creating worktrees, and closing completed work
+- An optional software factory that builds, checks, and independently reviews planned PR slices
 
 Your source repositories remain independent. The meta-repo tracks the map and the plans; it does not track cloned source code.
 
@@ -175,6 +176,17 @@ npm, and lockfiles. Choose producer and consumer scripts for your project, and
 run it locally or through the manual Package integration workflow. See
 [package verification](docs/DELIVERY.md#package-integration-without-publication).
 
+For delivery-tracked specs, the optional software factory can do the build and
+review loop for you. `bin/factory plan <spec>` previews a slice and lists missing
+prerequisites. `bin/factory run <spec> --slice <slice>` has one agent build the slice,
+runs your configured checks, and has a fresh agent review the diff before recording
+the evidence. Choose the `claude`, `codex`, or `mixed` profile for those roles. Add
+`--draft-pr` or `--ready-pr` to hand off a GitHub PR. `bin/factory complete <spec>`
+merges reviewed slices into `spec/<spec>/main` branches and opens final PRs that
+wait for human review. First list each repository's checks in
+[`factory/config.json`](factory/config.json). See the
+[factory guide](docs/software-factory.md).
+
 ### 4. Close the specification
 
 After the work is safely committed:
@@ -215,6 +227,8 @@ Refresh only fast-forwards clean clones on their configured default branch. It r
 │       ├── tasks.md             # Tracked
 │       ├── repos.txt            # Tracked repository selection
 │       └── repos/               # Ignored feature worktrees
+├── bin/factory                  # Optional software factory entrypoint
+├── factory/                     # Factory engine and config.json
 ├── .claude/skills/              # Canonical workflow definitions and helpers
 ├── .agents/skills/              # Thin Codex discovery wrappers for canonical workflows
 ├── .propio/skills/              # Propio links to the same workflows
