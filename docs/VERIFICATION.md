@@ -41,11 +41,11 @@ The following items from `docs/PLAN.md` are **not** covered by static tests in t
 
 When validating in a fresh environment:
 
-1. Open the meta-repo root in Claude Code and confirm all nine skills appear in the skill selector.
+1. Open the meta-repo root in Claude Code and confirm all project skills appear in the skill selector.
 2. Run a non-destructive invocation such as `/setup-repositories` with `repositories: []`.
-3. Open the meta-repo in Codex and confirm the same nine skills appear via `.agents/skills` compatibility wrappers.
+3. Open the meta-repo in Codex and confirm the same skills appear via `.agents/skills` compatibility wrappers.
 4. Run `$setup-repositories` with the empty project map.
-5. Open the meta-repo in Propio, run `/skills`, and confirm the same nine skills appear via `.propio/skills` symlinks.
+5. Open the meta-repo in Propio, run `/skills`, and confirm the same skills appear via `.propio/skills` symlinks.
 6. Run `/skill setup-repositories` with the empty project map.
 7. Confirm Codex reads the canonical workflow linked by each wrapper and does not attempt to run a helper beneath `.agents/skills/`.
 8. Open the meta-repo in Cursor and confirm `/link-local-packages` is offered as a command, and that the matching rule is available for agent-requested selection.
@@ -77,3 +77,31 @@ Specs without delivery tracking also run through the existing lifecycle suite.
 Package regression fixtures verify candidate tarball installation, failing checks,
 report overwrite refusal, and an independent published dependency baseline. They
 run against a local fixture server when npm is available.
+
+Factory recovery tests interrupt real local processes during branch registration, implementation,
+commit, and draft PR creation. They check worktree preservation, worker exclusion, and PR reuse
+using local Git remotes and a simulated GitHub CLI. Run them with
+`python3 tests/test-factory-recovery.py`.
+
+Completion coverage includes remote spec branch ownership and interrupted creation,
+slice PRs and dependent branches based on the integrated spec tip, multiple repositories,
+unchanged default branches until human merge, final PR descriptions and human validation,
+final PR reuse after response loss, CI failure and description-edit gates, unexpected
+branch movement, non-`main` default branches, and cleanup after human squash merges
+with source-branch deletion. These are deterministic local fixtures; live GitHub
+branch protections and product workflow branch filters still need operator validation.
+
+Review regressions also cover default-branch updates to open and merged final
+PRs, fresh CI and description updates at the new tip, rejection of ordinary edits
+and unrelated side-branch merges, preparation of newly planned repositories,
+receipt metadata changes, default-targeted run warnings, and one GitHub PR
+observation per verification snapshot.
+
+Merge-content coverage rejects hidden edits in an otherwise clean default-branch
+merge, attributes actual conflicting resolutions in open-PR handoffs and final
+merge receipts (including source pruning), rejects merge-tree tool errors, and
+confirms that fetching a repository invalidates its cached PR state.
+
+Run `python3 tests/test-factory-spec.py` for the multi-repository pilot. It exercises
+dependency ordering, exact PR-head and squash proof, offline npm candidate installation,
+the published-package gate, and invalidation of stale acceptance evidence.
