@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from delivery import AwaitingMerge, atomic_json, git, is_ancestor
+from delivery import AwaitingMerge, atomic_json, git, is_ancestor, merge_tree
 
 
 def check_tip(d, repo, head, data=None):
@@ -11,14 +11,15 @@ def check_tip(d, repo, head, data=None):
     ref, _ = d.paths(repo)
     if not is_ancestor(ref, receipt["base_commit"], head):
         raise ValueError(f"{repo}: spec branch diverged from its recorded starting commit")
-    allowed = {receipt["base_commit"]}
+    merges = {}
     for s in data["slices"]:
         if s["repo"] == repo and s.get("pr"):
             p = d.pr_state(s, allow_open_head=True)
             if p["state"] == "MERGED" and p.get("mergeCommit"):
-                allowed.add(p["mergeCommit"]["oid"])
-    if head not in allowed:
+                merges[p["mergeCommit"]["oid"]] = p["headRefOid"]
+    if head != receipt["base_commit"] and head not in merges:
         if receipt.get("head") and receipt.get("pr"):
+            check_history(ref, repo, receipt["base_commit"], receipt["head"], merges)
             try:
                 proof = d.confirm_integration(repo, data)
             except AwaitingMerge:
@@ -27,6 +28,41 @@ def check_tip(d, repo, head, data=None):
             if proof["head"] == head:
                 return
         raise ValueError(f"{repo}: spec branch has an unrecorded head; inspect it before continuing")
+    check_history(ref, repo, receipt["base_commit"], head, merges)
+
+
+def check_history(ref, repo, base, tip, merges):
+    """Require the spec branch to contain only its starting commit plus reviewed slice merges.
+
+    The first-parent chain from base to tip is split at recorded slice merge commits. Each
+    merge must have exactly the tree of a clean merge of the previous validated tip with the
+    slice's reviewed head, so unrecorded commits before or between slice merges, a base that
+    moved while a slice was merging, and extra edits inside a merge are all rejected. Commits
+    inside a segment (for example rebase-merged commits) are covered by the segment's tree.
+    """
+    if tip == base:
+        return
+    if tip not in merges:
+        raise ValueError(f"{repo}: spec branch has an unrecorded head; inspect it before continuing")
+    rows = git(ref, "log", "--first-parent", "--format=%H %P", f"{base}..{tip}").splitlines()
+    chain = [row.split() for row in reversed(rows)]
+    expected_parent = base
+    for commit, *parents in chain:
+        if not parents or parents[0] != expected_parent:
+            raise ValueError(f"{repo}: spec branch history does not descend from its recorded starting commit "
+                             "along its first parents; inspect it before continuing")
+        expected_parent = commit
+    if not chain or chain[-1][0] != tip:
+        raise ValueError(f"{repo}: cannot read the spec branch history")
+    previous = base
+    for commit, *_ in chain:
+        if commit not in merges:
+            continue
+        tree, conflicted = merge_tree(ref, previous, merges[commit])
+        if conflicted or tree != git(ref, "rev-parse", commit + "^{tree}"):
+            raise ValueError(f"{repo}: spec branch commit {commit} contains changes outside the reviewed slices "
+                             f"merged since {previous}; inspect the spec branch before continuing")
+        previous = commit
 
 
 def prepare(d):

@@ -72,9 +72,24 @@ if args[:2] == ["api", "graphql"] and any("expectedHeadOid:" in arg for arg in a
         pr["queued"] = True
     else:
         assert "method=SQUASH" in args
-        # Squash into a distinct integration commit on the configured base.
-        commit = subprocess.check_output(["git", "--git-dir", origin, "commit-tree", head + "^{tree}",
-                                          "-p", remote_head(pr["baseRefName"]), "-m", "Squash PR"], text=True).strip()
+        target = remote_head(pr["baseRefName"])
+        if os.environ.get("UNREVIEWED_BEFORE_MERGE"):
+            # Someone pushes an unrecorded commit to the target while the slice is merging.
+            index = str(state.with_suffix(".index"))
+            git_env = dict(os.environ, GIT_INDEX_FILE=index)
+            subprocess.run(["git", "--git-dir", origin, "read-tree", target], check=True, env=git_env)
+            blob = subprocess.check_output(["git", "--git-dir", origin, "hash-object", "-w", "--stdin"],
+                                           input="not reviewed\\n", text=True).strip()
+            subprocess.run(["git", "--git-dir", origin, "update-index", "--add", "--cacheinfo",
+                            "100644," + blob + ",unreviewed.txt"], check=True, env=git_env)
+            tree = subprocess.check_output(["git", "--git-dir", origin, "write-tree"], text=True, env=git_env).strip()
+            target = subprocess.check_output(["git", "--git-dir", origin, "commit-tree", tree, "-p", target,
+                                              "-m", "Unreviewed change"], text=True).strip()
+        # Squash into a distinct integration commit with GitHub's merge result on the configured base.
+        tree = subprocess.check_output(["git", "--git-dir", origin, "merge-tree", "--write-tree", target, head],
+                                       text=True).splitlines()[0]
+        commit = subprocess.check_output(["git", "--git-dir", origin, "commit-tree", tree,
+                                          "-p", target, "-m", "Squash PR"], text=True).strip()
         pr.update(state="MERGED", headRefOid=head, mergeCommit={"oid": commit})
         subprocess.run(["git", "--git-dir", origin, "update-ref", "refs/heads/"+pr["baseRefName"], commit], check=True)
     state.write_text(json.dumps(pr))
@@ -555,6 +570,19 @@ class RecoveryTests(FactoryFixture):
         extra = self.git(origin, "commit-tree", head+"^{tree}", "-p", head, "-m", "unreviewed change")
         self.git(origin, "update-ref", "refs/heads/spec/example/main", extra)
         self.assertIn("only merges from the configured default", self.factory("complete", ok=False))
+
+    def test_unreviewed_commit_before_slice_merge_blocks_final_pr(self):
+        self.env["UNREVIEWED_BEFORE_MERGE"] = "1"
+        output = self.factory("complete", ok=False)
+        self.assertIn("contains changes outside the reviewed slices", output)
+        self.assertNotIn("Final PRs await human review", output)
+        self.assertFalse(self.final_pr().exists())
+        origin = self.base / "a.git"
+        self.assertIn("unreviewed.txt", self.git(origin, "ls-tree", "--name-only", "spec/example/main"))
+        self.assertEqual(self.pr.with_suffix(".calls").read_text().count("mergePullRequest(input:"), 1)
+        del self.env["UNREVIEWED_BEFORE_MERGE"]
+        self.assertIn("contains changes outside the reviewed slices", self.factory("complete", ok=False))
+        self.assertFalse(self.final_pr().exists())
 
     def test_configured_default_branch_is_used_for_final_pr(self):
         for repo in self.seeds:

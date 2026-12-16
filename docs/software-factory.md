@@ -146,6 +146,11 @@ pushing with a create-only lease. Existing unowned branches are refused. Each
 slice starts from the latest spec branch, opens one PR against it, and goes through
 checks and independent review. Repairs stay on that slice's branch and PR.
 Dependent slices start only after their predecessors merge and verify there.
+Before advancing, the factory checks the spec branch's first-parent history from
+its recorded starting commit. Every slice merge must have exactly the tree of a clean
+merge of the previous verified tip with that slice's reviewed head. An unrecorded
+commit, a base that moved while a slice merged, or extra edits in a merge stop the run
+for inspection.
 The default branches stay unchanged throughout this work.
 
 The command preserves the existing exact-head merge, required-review, merge-queue,
