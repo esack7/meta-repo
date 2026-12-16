@@ -16,10 +16,12 @@ SPEC=$2
 OFFLINE=0
 ACK_UNPUSHED=0
 WORKTREES_ONLY=0
+TESTED_BASE_OPTION=""
 shift 2 || true
 
 for arg in "$@"; do
 	case $arg in
+	--tested-base-heads=*) TESTED_BASE_OPTION=$arg ;;
 	--offline) OFFLINE=1 ;;
 	--acknowledge-unpushed) ACK_UNPUSHED=1 ;;
 	--worktrees-only) WORKTREES_ONLY=1 ;;
@@ -110,10 +112,12 @@ done
 # Delivery completion is separate from explicit early worktree cleanup.
 if has_delivery_record "$SPEC_DIR"; then
 	set -- "$MAP" "$SPEC" check-close
+	[ -z "$TESTED_BASE_OPTION" ] || set -- "$@" "$TESTED_BASE_OPTION"
 	[ "$OFFLINE" -eq 0 ] || set -- "$@" --offline
 	[ "$WORKTREES_ONLY" -eq 0 ] || set -- "$@" --worktrees-only
 	python3 "$SHARED/delivery.py" "$@" || die "delivery is incomplete; no worktrees removed"
 else
+	[ -z "$TESTED_BASE_OPTION" ] || die "delivery record missing after post-merge CI"
 	printf 'note: delivery tracking is disabled; cleanup does not certify acceptance\n'
 fi
 
