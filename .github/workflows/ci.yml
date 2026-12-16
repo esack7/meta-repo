@@ -19,4 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: sh tests/run-tests.sh
+      - name: Run workflow and integration tests
+        env:
+          TEST_PYTHON_PARALLEL: '1'
+        run: sh tests/run-tests.sh
